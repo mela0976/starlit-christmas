@@ -2,27 +2,40 @@
 <html lang="zh-Hant">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>平安夜・送你一棵星光聖誕樹</title>
+<title>送你一棵星光聖誕樹</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:radial-gradient(ellipse at 50% 60%,#144574,#071937 57%,#02091b);color:#fff7dc;text-align:center;font:16px/1.6 system-ui;min-height:100svh}
-#sky{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
-main{position:relative;min-height:100svh;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:22px 16px}
-h1{font:500 clamp(30px,6svh,56px)/1.4 'Songti TC',serif;letter-spacing:.15em;margin:4px 0;text-shadow:0 0 25px #ffca6880}
-small{font:italic 20px Georgia;color:#ffdb93;letter-spacing:.08em}
+
+#sky{position:fixed;inset:0;width:100%;height:100%}
+main{position:relative;height:100svh;min-height:360px;pointer-events:none}
+main button,nav button{pointer-events:auto}
+header,footer{position:absolute;left:50%;transform:translateX(-50%);width:min(96%,570px);text-shadow:0 2px 7px #020823}
+header{top:max(62px,8%);transition:opacity .45s}
+footer{bottom:max(3%,env(safe-area-inset-bottom))}
+h1{font:700 clamp(28px,5svh,50px)/1.3 'Songti TC',serif;letter-spacing:.09em;margin:4px auto;color:#ffebaf;text-shadow:0 2px 1px #87472e,0 0 20px #ffa94588}
+small{font:italic 21px Georgia;color:#ffdb93;letter-spacing:.06em}
+nav{position:fixed;right:12px;top:10px;z-index:3;display:flex;gap:7px}
+nav button{padding:0;width:48px;font-size:20px}
+nav button[aria-pressed=true]{color:#ffdf8d;border-color:#ffdf8d}
 p{margin:6px auto;max-width:min(90vw,420px);overflow-wrap:anywhere}
 button,input{font:inherit;border-radius:30px;min-height:48px;padding:10px 22px;border:1px solid #aabbd3;color:inherit;background:#061631dd}
 button{cursor:pointer;font-weight:600}
 button:hover{filter:brightness(1.2)}
 :focus-visible{outline:3px solid white;outline-offset:4px}
 .gold{background:linear-gradient(115deg,#fff0bb,#ebb354);color:#341d09;border-color:#ffe8aa;box-shadow:0 5px 25px #ffad3633}
-#scene{position:relative;width:min(94vw,55svh,480px);aspect-ratio:1/1.07;min-width:255px}
-#tree{width:100%;height:100%}
-#star,#gift{position:absolute;left:50%;transform:translateX(-50%);padding:0;background:none;border:0;line-height:1}
-#star{top:0;font-size:clamp(46px,8svh,79px);color:#ffdf78;text-shadow:0 0 10px orange,0 0 36px #ffb12b}
-#gift{bottom:1%;font-size:56px}
-@media(prefers-reduced-motion:no-preference){#star,#gift{animation:shine 1.4s infinite alternate}@keyframes shine{to{filter:drop-shadow(0 0 13px gold)}}}
-#hint{font-size:17px;letter-spacing:.1em;margin-bottom:18px}
+
+#star,#gift{position:absolute;transform:translate(-50%,-50%);background:transparent;border:0;padding:0;width:var(--size);height:var(--size)}
+#star:after,#gift:after{content:"";position:absolute;inset:6%;border:1px solid #ffedba;border-radius:50%;box-shadow:0 0 12px #ffd563}
+@media(prefers-reduced-motion:no-preference){#star:after,#gift:after{animation:ring 1.6s infinite}}
+@keyframes ring{from{opacity:1;transform:scale(.68)}to{opacity:0;transform:scale(1.28)}}
+#hint{font-size:18px;letter-spacing:.08em;font-weight:650;min-height:1.6em;margin-bottom:12px}
+#letter{transition:opacity .55s;position:absolute;top:max(60px,8%);left:50%;transform:translateX(-50%);width:95%;text-shadow:0 2px 6px #02071c}
+#salute,#signature,#intro{font-weight:600;font-size:clamp(14px,2.2svh,19px);line-height:1.35}
+#letter p{margin:4px auto}
+#letter #note{font:500 clamp(15px,2.3svh,20px)/1.5 system-ui}
+#again{margin-right:6px}
+@media(max-height:600px){header small,#letter small{display:none}header,#letter{top:56px}footer{bottom:2%}#hint{margin-bottom:3px}}
 dialog{background:#081b38;color:inherit;border:1px solid #cbaf74;border-radius:24px;width:min(92vw,380px);padding:28px}
 dialog::backdrop{background:#010719b8;backdrop-filter:blur(7px)}
 label,input{display:block;text-align:left;width:100%;margin:8px 0}
@@ -30,39 +43,50 @@ input:user-invalid{border-color:#ff917c}
 form button{margin-top:16px}
 #note{font:20px/1.9 'Songti TC',serif}
 #status{font-size:14px}
+header:before,#letter:before{content:"";position:absolute;inset:-28px -4px;z-index:-1;background:radial-gradient(ellipse,#061531cb,transparent 72%)}
+@media(max-width:370px),(max-height:650px){#letter p,#intro,#letter #note{font-size:14px;line-height:1.25}#hint{font-size:16px;margin-bottom:3px}footer{bottom:1%}}
+@media(prefers-reduced-motion:reduce){header,#letter{transition:none}}
+body:has(#motion[data-paused]) :is(#star,#gift):after{animation:none}
 </style>
 <canvas id="sky" aria-hidden="true"></canvas>
+
+<audio id="music" preload="none" loop src="bells.mp3"></audio>
+<nav aria-label="播放設定">
+<button id="motion" aria-label="暫停動畫" title="暫停動畫">Ⅱ</button>
+<button id="sound" aria-label="播放音樂" aria-pressed="false" title="播放音樂">♫</button>
+</nav>
 <main>
+<header id="title">
 <small lang="en">Merry Christmas</small>
-<h1>平安夜快樂</h1>
+<h1>聖誕快樂</h1>
 <p id="intro"></p>
-<div id="scene">
-<canvas id="tree" width="1000" height="1070" aria-hidden="true"></canvas>
-<button id="star" aria-label="點亮聖誕樹">★</button>
-<button id="gift" aria-label="拆開禮物" hidden>🎁</button>
-</div>
-<p id="hint" role="status">點一下星星，點亮聖誕樹</p>
-<button id="make" class="gold">加上名字傳送　→</button>
-</main>
-<dialog id="letter" aria-labelledby="salute">
-<small>✦　Merry Christmas　✦</small>
-<h2 id="salute" style="overflow-wrap:anywhere"></h2>
-<p id="note">願今晚的星光，<br>照亮你每一段回家的路。<br>平安喜樂，聖誕快樂！</p>
+</header>
+<button id="star" aria-label="點亮聖誕樹"></button>
+<button id="gift" aria-label="拆開禮物" hidden></button>
+<section id="letter" hidden aria-live="polite">
+<p id="salute"></p>
+<h1>聖誕快樂</h1>
+<p id="note">願你天天開心，和喜歡的人一起<br>過個暖暖的冬天。</p>
 <p id="signature"></p>
-<form method="dialog"><button>回到聖誕樹</button></form>
-</dialog>
+</section>
+<footer>
+<p id="hint" role="status">點一下星星，點亮聖誕樹</p>
+<button id="again" hidden>重播</button>
+<button id="make" class="gold">加上名字傳送　→</button>
+</footer>
+</main>
 <dialog id="editor" aria-labelledby="heading">
-<h2 id="heading">送出聖誕祝福</h2>
+<h2 id="heading">送出聖誕驚喜</h2>
 <form id="names" aria-labelledby="heading" method="dialog">
 <label for="to">送給誰（選填）</label>
 <input name="to" id="to" maxlength="32" placeholder="對方的名字或暱稱" autocomplete="off">
 <label for="from">你的署名（選填）</label>
 <input name="from" id="from" maxlength="32" placeholder="你的名字或暱稱" autocomplete="name">
-<button class="gold">產生祝福連結</button>
+<button class="gold">產生卡片連結</button>
 </form>
 <section id="links" hidden>
 <p id="summary"></p>
-<input readonly id="url" aria-label="祝福連結">
+<input readonly id="url" aria-label="卡片連結">
 <button id="copy" class="gold">複製連結</button>
 <button id="send">分享</button>
 <p id="status" role="status"></p>
@@ -71,31 +95,21 @@ form button{margin-top:16px}
 </section>
 <form method="dialog"><button>關閉</button></form>
 </dialog>
-<script src="scene.js"></script>
+<script src="scene.js?v=2"></script>
 <script>
 const $=id=>document.getElementById(id)
 function render(){
  const params=new URLSearchParams(location.hash.slice(1))
  const read=k=>(params.get(k)||'').trim().slice(0,32)
  const to=read('to'),from=read('from')
- $('intro').textContent=(to?to+'，':'')+(from||'有人')+'為你準備了一份聖誕驚喜'
- $('salute').textContent='親愛的'+(to||'你')
+ $('intro').textContent=(to?to+'，':'')+(from||'有人')+'為你準備了一份驚喜'
+ $('salute').textContent=to?'送給 '+to:'送給你'
  $('signature').textContent=from?'來自 '+from:''
- $('star').hidden=false
- $('gift').hidden=true
- $('hint').textContent='點一下星星，點亮聖誕樹'
- drawTree(false)
+ resetScene()
 }
 render()
 window.onhashchange=render
-$('star').onclick=()=>{
- drawTree(true)
- $('star').hidden=true
- $('gift').hidden=false
- $('gift').focus({preventScroll:true})
- $('hint').textContent='拆開樹下的禮物'
-}
-$('gift').onclick=()=>$('letter').showModal()
+$('again').onclick=render
 $('make').onclick=()=>$('editor').showModal()
 $('names').onsubmit=e=>{
  e.preventDefault()
