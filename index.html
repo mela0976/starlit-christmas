@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>平安夜・送你一棵星光聖誕樹</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 50% 60%,#144574,#071937 57%,#02091b);color:#fff7dc;text-align:center;font:16px/1.6 system-ui;min-height:100svh}
+#sky{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+main{position:relative;min-height:100svh;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:22px 16px}
+h1{font:500 clamp(30px,6svh,56px)/1.4 'Songti TC',serif;letter-spacing:.15em;margin:4px 0;text-shadow:0 0 25px #ffca6880}
+small{font:italic 20px Georgia;color:#ffdb93;letter-spacing:.08em}
+p{margin:6px auto;max-width:min(90vw,420px);overflow-wrap:anywhere}
+button,input{font:inherit;border-radius:30px;min-height:48px;padding:10px 22px;border:1px solid #aabbd3;color:inherit;background:#061631dd}
+button{cursor:pointer;font-weight:600}
+button:hover{filter:brightness(1.2)}
+:focus-visible{outline:3px solid white;outline-offset:4px}
+.gold{background:linear-gradient(115deg,#fff0bb,#ebb354);color:#341d09;border-color:#ffe8aa;box-shadow:0 5px 25px #ffad3633}
+#scene{position:relative;width:min(94vw,55svh,480px);aspect-ratio:1/1.07;min-width:255px}
+#tree{width:100%;height:100%}
+#star,#gift{position:absolute;left:50%;transform:translateX(-50%);padding:0;background:none;border:0;line-height:1}
+#star{top:0;font-size:clamp(46px,8svh,79px);color:#ffdf78;text-shadow:0 0 10px orange,0 0 36px #ffb12b}
+#gift{bottom:1%;font-size:56px}
+@media(prefers-reduced-motion:no-preference){#star,#gift{animation:shine 1.4s infinite alternate}@keyframes shine{to{filter:drop-shadow(0 0 13px gold)}}}
+#hint{font-size:17px;letter-spacing:.1em;margin-bottom:18px}
+dialog{background:#081b38;color:inherit;border:1px solid #cbaf74;border-radius:24px;width:min(92vw,380px);padding:28px}
+dialog::backdrop{background:#010719b8;backdrop-filter:blur(7px)}
+label,input{display:block;text-align:left;width:100%;margin:8px 0}
+input:user-invalid{border-color:#ff917c}
+form button{margin-top:16px}
+#note{font:20px/1.9 'Songti TC',serif}
+#status{font-size:14px}
+</style>
+<canvas id="sky" aria-hidden="true"></canvas>
+<main>
+<small lang="en">Merry Christmas</small>
+<h1>平安夜快樂</h1>
+<p id="intro"></p>
+<div id="scene">
+<canvas id="tree" width="1000" height="1070" aria-hidden="true"></canvas>
+<button id="star" aria-label="點亮聖誕樹">★</button>
+<button id="gift" aria-label="拆開禮物" hidden>🎁</button>
+</div>
+<p id="hint" role="status">點一下星星，點亮聖誕樹</p>
+<button id="make" class="gold">加上名字傳送　→</button>
+</main>
+<dialog id="letter" aria-labelledby="salute">
+<small>✦　Merry Christmas　✦</small>
+<h2 id="salute" style="overflow-wrap:anywhere"></h2>
+<p id="note">願今晚的星光，<br>照亮你每一段回家的路。<br>平安喜樂，聖誕快樂！</p>
+<p id="signature"></p>
+<form method="dialog"><button>回到聖誕樹</button></form>
+</dialog>
+<dialog id="editor" aria-labelledby="heading">
+<h2 id="heading">送出聖誕祝福</h2>
+<form id="names" aria-labelledby="heading" method="dialog">
+<label for="to">送給誰（選填）</label>
+<input name="to" id="to" maxlength="32" placeholder="對方的名字或暱稱" autocomplete="off">
+<label for="from">你的署名（選填）</label>
+<input name="from" id="from" maxlength="32" placeholder="你的名字或暱稱" autocomplete="name">
+<button class="gold">產生祝福連結</button>
+</form>
+<section id="links" hidden>
+<p id="summary"></p>
+<input readonly id="url" aria-label="祝福連結">
+<button id="copy" class="gold">複製連結</button>
+<button id="send">分享</button>
+<p id="status" role="status"></p>
+<button id="preview">預覽</button>
+<button id="edit">修改名字</button>
+</section>
+<form method="dialog"><button>關閉</button></form>
+</dialog>
+<script src="scene.js"></script>
+<script>
+const $=id=>document.getElementById(id)
+function render(){
+ const params=new URLSearchParams(location.hash.slice(1))
+ const read=k=>(params.get(k)||'').trim().slice(0,32)
+ const to=read('to'),from=read('from')
+ $('intro').textContent=(to?to+'，':'')+(from||'有人')+'為你準備了一份聖誕驚喜'
+ $('salute').textContent='親愛的'+(to||'你')
+ $('signature').textContent=from?'來自 '+from:''
+ $('star').hidden=false
+ $('gift').hidden=true
+ $('hint').textContent='點一下星星，點亮聖誕樹'
+ drawTree(false)
+}
+render()
+window.onhashchange=render
+$('star').onclick=()=>{
+ drawTree(true)
+ $('star').hidden=true
+ $('gift').hidden=false
+ $('gift').focus({preventScroll:true})
+ $('hint').textContent='拆開樹下的禮物'
+}
+$('gift').onclick=()=>$('letter').showModal()
+$('make').onclick=()=>$('editor').showModal()
+$('names').onsubmit=e=>{
+ e.preventDefault()
+ const params=new URLSearchParams()
+ for(const [key,value] of new FormData(e.target))if(value.trim())params.set(key,value.trim())
+ const link=new URL(location.pathname,location.origin)
+ link.hash=params.toString()||'card'
+ $('url').value=link.href
+ $('summary').textContent=(params.get('from')||'匿名')+' → '+(params.get('to')||'給你')
+ $('names').hidden=true
+ $('links').hidden=false
+ $('status').textContent=''
+ $('copy').focus()
+}
+$('edit').onclick=()=>{
+ $('links').hidden=true
+ $('names').hidden=false
+ $('to').focus()
+}
+$('preview').onclick=()=>{
+ $('editor').close()
+ location.hash=new URL($('url').value).hash
+ render()
+}
+$('copy').onclick=async()=>{
+ try{await navigator.clipboard.writeText($('url').value);$('status').textContent='已複製，貼給朋友吧！'}
+ catch{$('url').select();$('status').textContent='請手動複製上方連結'}
+}
+$('send').hidden=!navigator.share
+$('send').onclick=async()=>{
+ try{await navigator.share({title:document.title,url:$('url').value})}
+ catch(e){if(e.name!=='AbortError')$('status').textContent='請改用複製連結'}
+}
+</script>
+</html>
