@@ -124,7 +124,15 @@ function buildPine(){
   }
  }
 }
-buildPine()
+const surface=el('winter')
+let winter
+function fallback(){
+ winter=null
+ surface.hidden=true
+ buildPine()
+}
+try{winter=window.createWinter(surface)}catch(error){console.warn(error);fallback()}
+surface.addEventListener('webglcontextlost',()=>{fallback();requestPaint()})
 const gold=['#ae590d','#ffdc68','#fff6b0','#ea901d','#ffd968']
 function star(c,x,y,r,spin){
  c.save();c.translate(x,y);glow(c,0,0,r*2.5,'#ffb027cc')
@@ -216,7 +224,14 @@ function resize(){
  canvas.width=W*dpr;canvas.height=H*dpr
  canvas.style.height=H+'px'
  scale=Math.min(H/760,W/352)
- backdrop();requestPaint()
+ backdrop()
+ if(winter){
+  surface.style.height=H+'px'
+  winter.resize(W,H,dpr)
+  view.setTransform(dpr,0,0,dpr,0,0)
+  view.drawImage(back.canvas,0,0,W,H)
+ }
+ requestPaint()
 }
 function requestPaint(){if(!frame)frame=requestAnimationFrame(paint)}
 function paint(now){
@@ -229,6 +244,13 @@ function paint(now){
  const b=stage===3?elapsed:stage===4?3:0
  const fly=ease(a/1.85),zoom=ease((a-3.35)/1.25),end=ease((b-.96)/1.7)
  const clear=stage>=3?el('letter').getBoundingClientRect().bottom+36:H*.37
+ if(winter){
+  try{
+   winter.draw({a,b,t,W,H,stage,clear,scale})
+   if(!still)requestPaint()
+   return
+  }catch(error){console.warn(error);fallback()}
+ }
  const target=clamp((H*.77-clear)/(scale*459))*.94
  const z=scale*(1.32-.32*fly+.64*zoom-(1.64-target)*end)
  const ox=W/2-z*(200+58*(zoom-end))
