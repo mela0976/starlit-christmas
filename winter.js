@@ -1,12 +1,18 @@
 import * as T from 'three'
+import {parcels} from './wrapping.js'
+import {atmosphere} from './atmosphere.js'
 const TAU=Math.PI*2,{sin,cos,pow}=Math
 const v=(...args)=>new T.Vector3(...args)
-const mix=T.MathUtils.lerp
 const smooth=(x,a,b)=>T.MathUtils.smootherstep(x,a,b)
 
-window.createWinter=function(surface){
- const gpu=new T.WebGLRenderer({canvas:surface,alpha:true,antialias:true})
+window.createWinter=function(surface,finale){
+ // Keep the full shot on small GPUs. Trade interior detail and multisampling
+ // for bandwidth before reducing screen resolution or external silhouettes.
+ const compact=navigator.deviceMemory<=2||navigator.hardwareConcurrency<=3
+ const gpu=new T.WebGLRenderer({canvas:surface,alpha:true,antialias:!compact})
  const world=new T.Scene(),camera=new T.PerspectiveCamera(45,1,5,3000)
+ const air=atmosphere(world,finale)
+ let renderHeight=1
  let seed=27
  const rand=()=> (seed=seed*16807%2147483647)/2147483647
  function add(parent,obj,x=0,y=0,z=0){
@@ -20,13 +26,23 @@ window.createWinter=function(surface){
  add(world,new T.DirectionalLight(0x78caff,2),-4,4,-3)
  const warm=add(world,new T.PointLight(0xffbc51,0,400),0,100,220)
  const burst=add(world,new T.PointLight(0xffc251,0,260))
- const trunk=mesh(world,new T.CylinderGeometry(3,15,410,12),finish(0x301811),0,205)
+ mesh(world,new T.CylinderGeometry(3,15,410,12),finish(0x301811),0,205)
  // Tapered sprays of needles in radial whorls, packed into one static draw.
- const verts=[],colors=[]
+ const verts=new Float32Array((compact?60000:120000)*9)
+ const colors=new Float32Array(verts.length)
+ let countFloats=0
  function blade(p,q,w,c,f){
-  verts.push(p.x-w.x,p.y-w.y,p.z-w.z,p.x+w.x,p.y+w.y,p.z+w.z,q.x,q.y,q.z)
-  for(const k of [.26,.46,f])colors.push(c.r*k,c.g*k,c.b*k)
+  const i=countFloats
+  verts[i]=p.x-w.x;verts[i+1]=p.y-w.y;verts[i+2]=p.z-w.z
+  verts[i+3]=p.x+w.x;verts[i+4]=p.y+w.y;verts[i+5]=p.z+w.z
+  q.toArray(verts,i+6)
+  for(let j=0;j<3;j++){
+   const k=j===0 ? .26 : j===1 ? .46 : f,m=i+j*3
+   colors[m]=c.r*k;colors[m+1]=c.g*k;colors[m+2]=c.b*k
+  }
+  countFloats+=9
  }
+ const scratchBase=v(),scratchTip=v(),scratchWidth=v()
  const palette=[0x1b7251,0x247856,0x146344,0x42875d,0x17635b].map(n=>new T.Color(n))
  const axis=v(0,1,0)
  for(let row=0;row<24;row++){
@@ -44,43 +60,49 @@ window.createWinter=function(surface){
      const len=(.37+t*.82)*(1-f*.52)*(19+rand()*21)
      const tint=palette[Math.floor(rand()*palette.length)]
      const lateral=v().crossVectors(axis,d).normalize()
-     blade(p,p.clone().addScaledVector(d,len),lateral.clone().multiplyScalar(2.5),tint,.72)
+     blade(p,p.clone().addScaledVector(d,len),lateral.clone().multiplyScalar(compact?3.2:2.5),tint,.72)
      for(let k=0;k<11;k++){
-      const base=p.clone().addScaledVector(d,len*k/11)
-      const tip=base.clone().addScaledVector(d,4+rand()*6).addScaledVector(lateral,(k%2?1:-1)*(3+rand()*6)).addScaledVector(axis,rand()*8-2)
-      const width=lateral.clone().multiplyScalar(1.02).addScaledVector(axis,rand()*1.5-1)
-      blade(base,tip,width,tint,(.56+f*.7)*(.65+rand()*.75))
+      const base=scratchBase.copy(p).addScaledVector(d,len*k/11)
+      const tip=scratchTip.copy(base).addScaledVector(d,4+rand()*6).addScaledVector(lateral,(k%2?1:-1)*(3+rand()*6)).addScaledVector(axis,rand()*8-2)
+      const width=scratchWidth.copy(lateral).multiplyScalar(1.1).addScaledVector(axis,rand()*1.5-1)
+      const reflectance=(.56+f*.7)*(.65+rand()*.75)
+      // Fewer sub-pixel blades deep behind the outer sprays.
+      if(compact){
+       if(j>4&&k%2===0&&out.z>-.44)blade(base,tip,width.multiplyScalar(1.6),tint,reflectance)
+      }else if(j>6||k%3===0)blade(base,tip,width,tint,reflectance)
      }
     }
    }
   }
  }
  const geo=new T.BufferGeometry()
- geo.setAttribute('position',new T.Float32BufferAttribute(verts,3))
- geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+ geo.setAttribute('position',new T.BufferAttribute(verts.subarray(0,countFloats),3))
+ geo.setAttribute('color',new T.BufferAttribute(colors.subarray(0,countFloats),3))
  // Use canopy depth, moon direction and the moving star to shade each spray.
- const lightState={starPos:{value:v()},charge:{value:0},giftPower:{value:0}}
+ const lightState={starPos:{value:v()},charge:{value:0},giftPower:{value:0},seconds:{value:0}}
  const foliage=new T.ShaderMaterial({
   side:T.DoubleSide,vertexColors:true,uniforms:lightState,
   vertexShader:`
    attribute vec3 bulbTint;
    uniform vec3 starPos;
-   uniform float charge,giftPower;
+   uniform float charge,giftPower,seconds;
    varying vec3 needle;
    void main(){
     vec3 p=position;
     float radius=22.+.38*(420.-p.y);
     float outer=smoothstep(.43,1.08,length(p.xz)/radius);
     float moon=clamp(.48-.52*p.x/radius+.12*sin(.17*p.y),0.,1.);
+    p.x+=outer*outer*(.32*sin(.06*p.y+seconds*1.35)+.23*sin(.05*p.z+seconds*1.87));
     float lit=smoothstep(p.y-34.,p.y+10.,charge);
     vec3 d=p-starPos;
     vec3 box=p-vec3(94.,90.,160.);
-    float hot=13000./(1400.+dot(d,d))+giftPower*21000./(2400.+dot(box,box));
-    vec3 light=vec3(.042,.056,.105)+outer*vec3(.45,.74,1.74)*moon;
-    light+=lit*vec3(.86,.58,.21)*outer;
+    float hot=11000./(1900.+dot(d,d))+giftPower*9500./(3200.+dot(box,box));
+    vec3 light=vec3(.042,.056,.105)+outer*vec3(.44,.67,1.49)*moon;
+    light+=lit*vec3(.83,.54,.22)*outer;
     light+=hot*vec3(2.9,1.15,.31);
     needle=(color+vec3(.031,.012,.022))*light*(.19+.81*outer);
-    needle+=bulbTint*lit*(.06+color.g);
+    needle+=bulbTint*lit*(.072+color.g)*(.89+.11*sin(.061*p.y+seconds*2.));
+    needle+=vec3(.11,.16,.22)*outer*outer*moon*color.g;
     gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
    }`,
   fragmentShader:`
@@ -91,23 +113,11 @@ window.createWinter=function(surface){
    }`
  })
  mesh(world,geo,foliage)
- verts.length=colors.length=0
- // A small procedurally painted studio panorama for moving specular reflections.
- const pano=document.createElement('canvas')
- pano.width=512;pano.height=256
- const ctx=pano.getContext('2d')
- const sky=ctx.createLinearGradient(0,0,0,256)
- ;['#577ca1','#222137','#070611','#bf8b70','#211c34'].forEach((s,i)=>sky.addColorStop(i/4,s))
- ctx.fillStyle=sky;ctx.fillRect(0,0,512,256)
- for(let i=0;i<50;i++){
-  ctx.fillStyle=i%3?'#fffadd':'#9edcff'
-  ctx.fillRect(rand()*512,40+rand()*106,3+rand()*13,4+rand()*20)
- }
- const env=new T.CanvasTexture(pano)
- env.mapping=T.EquirectangularReflectionMapping;env.colorSpace=T.SRGBColorSpace
- const metal=color=>new T.MeshStandardMaterial({color,envMap:env,envMapIntensity:2.5,metalness:.74,roughness:.17})
- const gold=metal(0xffba3a)
- const ball=new T.SphereGeometry(1,24,16)
+ // The trim shares a lightweight highlight instead of a runtime HDR bake.
+ const gold=finish(0xfabc47,55)
+ gold.specular.setHex(0xffeba0)
+ seed=337227623 // Separate the ornament scatter from needle tessellation.
+ const ball=new T.SphereGeometry(1,compact?12:18,compact?8:12)
  const dummy=new T.Object3D()
  function instance(batch,i,x,y,z,size,color){
   dummy.position.set(x,y,z);dummy.scale.setScalar(size);dummy.updateMatrix()
@@ -142,12 +152,14 @@ window.createWinter=function(surface){
     vec3 delta=starPos-P;
     float hot=8500./(2500.+dot(delta,delta));
     float glow=smoothstep(P.y-25.,P.y+20.,charge);
-    vec3 col=tint*(.021+.085*r.y*r.y+.13*glow+hot*.15);
+    vec3 col=tint*(.027+.080*r.y*r.y+.10*glow+hot*.13);
     col+=vec3(.45,.65,1.)*glint(r,vec3(-.42,.8,-.44))*.55;
-    col+=lamps*(tint*1.05+vec3(.057,.031,.012))*(.76+.24*glow);
+    col+=lamps*(tint*1.05+vec3(.019,.009,.004))*(.76+.24*glow);
     col+=glint(r,delta)*hot*vec3(1.,.69,.28);
     col+=rim*(vec3(.11,.13,.24)+tint*.65);
-    col+=giftPower*vec3(.96,.45,.12)*max(0.,1.-distance(P,vec3(94.,86.,165.))/165.);
+    float snowBand=smoothstep(-.8,-.62,r.y)*(1.-smoothstep(-.62,-.32,r.y));
+    col+=snowBand*(.085*tint+vec3(.012,.017,.025));
+    col+=giftPower*vec3(.44,.14,.036)*max(0.,1.-distance(P,vec3(94.,86.,165.))/165.);
     gl_FragColor=vec4(col,1.);
     #include <colorspace_fragment>
    }`
@@ -184,8 +196,8 @@ window.createWinter=function(surface){
   cord.push(p)
   if(!bulbs.length||bulbs.at(-1).distanceTo(p)>17)bulbs.push(p)
  }
- mesh(world,new T.TubeGeometry(new T.CatmullRomCurve3(cord),600,.82,5,false),finish(0x32412b))
- const lamps=add(world,new T.InstancedMesh(new T.SphereGeometry(1,9,6),new T.MeshBasicMaterial(),bulbs.length))
+ mesh(world,new T.TubeGeometry(new T.CatmullRomCurve3(cord),compact?306:600,.82,compact?3:5,false),finish(0x32412b))
+ const lamps=add(world,new T.InstancedMesh(new T.IcosahedronGeometry(1,compact?0:1),new T.MeshBasicMaterial(),bulbs.length))
  const lightColors=bulbs.map((p,i)=>{
   instance(lamps,i,p.x,p.y,p.z,3.65,0x302530)
   return new T.Color([0xff5745,0xffde72,0x75eaff,0xff93db,0xffeda6,0x6bff9b][i%6])
@@ -209,6 +221,7 @@ window.createWinter=function(surface){
   }
  }
  geo.setAttribute('bulbTint',new T.BufferAttribute(tint,3))
+ geo.boundingSphere=new T.Sphere(v(0,226,0),303)
  function points(count,size){
   const g=new T.BufferGeometry()
   for(const attr of ['position','color'])g.setAttribute(attr,new T.BufferAttribute(new Float32Array(count*3),3))
@@ -243,37 +256,36 @@ window.createWinter=function(surface){
   beam.material.rotation=angle
   return beam
  })
- const cube=new T.BoxGeometry()
- function block(parent,material,w,h,d,x,y,z){
-  const obj=mesh(parent,cube,material,x,y,z);obj.scale.set(w,h,d);return obj
+ // The ridges of the star catch light independently while turning.
+ const facets=[],tones=[]
+ for(let i=0;i<10;i++){
+  const a=i*TAU/10,b=(i+1)*TAU/10
+  const r=i%2?11:24,R=i%2?24:11
+  const k=i%2 ? .55 : 1
+  facets.push(0,0,12,sin(a)*r,cos(a)*r,5.65,sin(b)*R,cos(b)*R,5.65)
+  tones.push(1,.88,.41,k,k*.57,.045,k,k*.67,.08)
  }
+ const gem=new T.BufferGeometry()
+ gem.setAttribute('position',new T.Float32BufferAttribute(facets,3))
+ gem.setAttribute('color',new T.Float32BufferAttribute(tones,3))
+ mesh(star,gem,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}))
+ const wrap=parcels(lightState)
  function gift(x,z,size,color,yaw,main=false){
-  const base=group(world,x,1,z),paper=finish(color,55)
+  const base=group(world,x,1,z)
   base.rotation.y=yaw;base.scale.setScalar(size)
-  shadow(x,z,180*size,185*size)
-  for(const sign of [-1,1]){
-   block(base,paper,80,61,3,0,31,sign*38.5)
-   block(base,paper,3,61,74,sign*38.5,31,0)
-  }
-  for(const sign of [-1,1]){
-   block(base,gold,14,61,1,0,31,sign*40)
-   block(base,gold,1,61,14,sign*40,31,0)
-  }
-  block(base,paper,79,1,79,0,2,0)
+  shadow(x,z,210*size,205*size)
+  shadow(x,z+10*size,141*size,124*size)
   const lid=group(base,0,65,0)
-  block(lid,paper,86,17,86,0,0,0)
-  block(lid,gold,15,18,87,0,0,0)
-  block(lid,gold,87,18,15,0,0,0)
-  for(const sign of [-1,1]){
-   const loop=mesh(lid,new T.TorusGeometry(12,2.75,10,36),gold,sign*12,18,0)
-   loop.scale.set(1.22,.69,1);loop.rotation.z=sign*.55
-  }
+  wrap(base,false,color);wrap(lid,true,color)
   if(main){
    const stars=add(base,new T.InstancedMesh(new T.OctahedronGeometry(1),gold,14))
    for(let i=0;i<14;i++)instance(stars,i,-34+11*(i%7),i<7?7:51,40.7,1.8)
    const tag=document.createElement('canvas');tag.width=320;tag.height=144
    const c=tag.getContext('2d')
-   c.fillStyle='#ffe1a3';c.beginPath();c.roundRect(0,0,320,144,22);c.fill()
+   const cream=c.createLinearGradient(0,0,0,144)
+   cream.addColorStop(0,'#fff0c7');cream.addColorStop(1,'#eeb968')
+   c.fillStyle=cream;c.beginPath();c.roundRect(0,0,320,144,22);c.fill()
+   c.strokeStyle='#aa622b';c.lineWidth=4;c.beginPath();c.roundRect(7,7,306,130,17);c.stroke()
    c.textAlign='center';c.fillStyle='#8b1813';c.font='bold 78px serif';c.fillText('送給你',160,99)
    const map=new T.CanvasTexture(tag);map.colorSpace=T.SRGBColorSpace
    mesh(base,new T.PlaneGeometry(68,31),new T.MeshBasicMaterial({map,transparent:true}),0,29,41)
@@ -282,8 +294,8 @@ window.createWinter=function(surface){
  }
  gift(-102,139,.75,0x095b41,-.36)
  gift(-68,187,.44,0xff9425,.34)
- gift(11,143,.74,0x172a60,-.33)
- const {base,lid}=gift(94,158,.94,0x90030b,-.23,true)
+ gift(9,137,.76,0x172a60,-.33)
+ const {base,lid}=gift(94,158,.94,0xb30717,-.23,true)
  const lining=mesh(base,new T.PlaneGeometry(74,74),new T.MeshBasicMaterial({color:0xffdb80}),0,57,0)
  lining.rotation.x=-Math.PI/2
  const shaft=mesh(world,new T.CylinderGeometry(78,29,590,36,1,true),new T.ShaderMaterial({
@@ -291,7 +303,7 @@ window.createWinter=function(surface){
   vertexShader:`varying float h;
    void main(){h=uv.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
   fragmentShader:`varying float h;uniform float giftPower;
-   void main(){gl_FragColor=vec4(1.,.66,.26,giftPower*(.51-.37*h)*(1.-smoothstep(.7,1.,h)));}`
+   void main(){gl_FragColor=vec4(1.,.66,.26,giftPower*(.31-.22*h)*(1.-smoothstep(.64,1.,h)));}`
  }),94,351,158)
  const pool=shine(world,0xffb557,285,94,14,157)
  const ribbonLight=shine(lid,0xffc045,48,0,24,12)
@@ -302,16 +314,40 @@ window.createWinter=function(surface){
   v(-70,338,-61),v(-65,369,54),v(33,399,71),v(42,437,-4),v(0,485,0),v(0,466,0)])
  const trail=Array.from({length:185},()=>[rand()*TAU,rand(),rand(),rand()])
  const pathTime=x=>x*x*(3-2*x)*.43+x*.57
- const col=new T.Color()
+ // Reduce only the render buffer after persistent missed deadlines. One-off
+ // GC, hidden tabs or orientation changes must not cause quality oscillation.
+ let tier=compact?2:0,measured=0,late=0,cooldown=18
+ const tiers=[2,1.60,1.30,1]
+ function adjustResolution(delta){
+  if(tier===tiers.length-1||delta<3||delta>1000)return
+  if(cooldown>0){cooldown--;return}
+  measured++
+  if(delta>22)late++
+  if(measured<42)return
+  if(late>=10){
+   const current=gpu.getPixelRatio()
+   while(tier<tiers.length-1&&tiers[tier]>=current-.04)tier++
+   if(current>tiers[tier]){
+    gpu.setPixelRatio(tiers[tier])
+    renderHeight=surface.height
+   }
+   cooldown=48
+  }
+  measured=late=0
+ }
+ const col=new T.Color(),focus=v(),q=v(),starHit=v(-12,29,214),giftHit=v(89,39,196)
  const projected=v()
  function place(button,pos,radius,w,h){
   projected.copy(pos).project(camera)
-  button.style.left=(projected.x+1)*w/2+'px'
-  button.style.top=(1-projected.y)*h/2+'px'
+  const x=Math.round((projected.x+1)*w/2),y=Math.round((1-projected.y)*h/2)
+  if(button.style.left!==x+'px')button.style.left=x+'px'
+  if(button.style.top!==y+'px')button.style.top=y+'px'
   const depth=-projected.copy(pos).applyMatrix4(camera.matrixWorldInverse).z
-  button.style.setProperty('--size',Math.max(52,camera.projectionMatrix.elements[5]*h*radius/depth)+'px')
+  const size=Math.max(52,Math.round(camera.projectionMatrix.elements[5]*h*radius/depth))+'px'
+  if(button.style.getPropertyValue('--size')!==size)button.style.setProperty('--size',size)
  }
- function draw({a,b,t,W,H,stage,clear,scale}){
+ function draw({a,b,t,W,H,stage,clear,scale,still,delta}){
+  if(!still) adjustResolution(delta)
   const flightTime=pathTime(T.MathUtils.clamp((a-.07)/3.52,0,1))
   const far=smooth(a,.18,3.12),close=smooth(a,4.45,6.32),end=smooth(b,.62,2.86)
   const drift=.009*sin(t*.72)
@@ -320,7 +356,7 @@ window.createWinter=function(surface){
   const distance=750+287*far-402*close+465*end
   const finalZoom=Math.min(.66,(.758*H-clear-10)/(505*scale))
   const zoom=scale*(1.15-.25*far+.45*close-(1.35-Math.max(.19,finalZoom))*end)
-  const focus=v(-12+12*far+77*close-77*end,0,close*103-end*103)
+  focus.set(-12+12*far+77*close-77*end,0,close*103-end*103)
   camera.position.set(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)).multiplyScalar(distance).add(focus)
   camera.lookAt(focus)
   camera.fov=2*Math.atan(H/(2*zoom*distance))*180/Math.PI
@@ -328,7 +364,7 @@ window.createWinter=function(surface){
   camera.updateMatrixWorld()
   flight.getPoint(flightTime,star.position)
   star.position.y+=sin(t*2.3)*2.1
-  star.rotation.y=.32*sin(t*1.8)+flightTime*TAU*3+smooth(a,3.6,5.7)*TAU
+  star.rotation.y=.38*sin(t*1.8)+flightTime*TAU*3+smooth(a,3.6,5.7)*TAU
   star.rotation.z=.15*cos(t*1.3)*(1-far)+.55*sin(flightTime*TAU)
   const pulse=sin(Math.PI*smooth(a,3.36,4.24))
   star.scale.setScalar(1+.24*pulse+.08*sin(Math.PI*smooth(a,0,.36)))
@@ -336,8 +372,9 @@ window.createWinter=function(surface){
   flare.position.copy(star.position);flare.position.z+=9
   for(const beam of beams)beam.scale.set(94+205*pulse,3+8*pulse,1)
   face.emissiveIntensity=.55+.2*sin(t*2)+pulse
-  warm.position.copy(star.position);warm.position.z+=36;warm.intensity=13000+25000*pulse
+  warm.position.copy(star.position);warm.position.z+=36;warm.intensity=8500+14000*pulse
   hemi.intensity=.97+smooth(a,1.5,3.65)*.68
+  lightState.seconds.value=t
   lightState.starPos.value.copy(star.position)
   lightState.charge.value=a===0?-40:star.position.y-16
   lightState.giftPower.value=smooth(b,.12,.48)*(1-smooth(b,1.78,2.76))
@@ -350,23 +387,23 @@ window.createWinter=function(surface){
    col.addScalar(.005+.19*k);lamps.setColorAt(i,col)
   })
   lamps.instanceColor.needsUpdate=glow.needsUpdate=true
-  const spring=smooth(b,.12,.93)
+  const spring=smooth(b,.12,1.01)
   const bounce=sin(Math.PI*smooth(b,.93,1.18))
   base.rotation.z=.055*sin(36*b)*sin(Math.PI*smooth(b,0,.43))
   base.scale.y=.94-.1*sin(Math.PI*smooth(b,.08,.44))+.06*sin(Math.PI*smooth(b,.44,.72))
-  lid.position.set(17*spring,65+118*spring+8*bounce,-30*spring)
-  lid.rotation.set(1.18*spring,.14*spring,.21*spring+.1*bounce)
-  lid.scale.setScalar(1-smooth(b,.64,1.06))
+  lid.position.set(9*spring,65+112*spring+8*bounce,-26*spring)
+  lid.rotation.set(1.36*spring,.18*spring,.24*spring+.1*bounce)
+  lid.scale.setScalar(1-smooth(b,.72,1.24))
   const pop=lightState.giftPower.value
   ribbonLight.material.opacity=smooth(a,5.6,6.3)*(.72+.25*sin(t*3))
-  shaft.visible=pop>0
+  shaft.visible=pop>0||t<.15
   pool.material.opacity=pop*.67
   lining.material.color.setRGB(1,.65+pop,.18+pop)
-  burst.position.set(94,81,163);burst.intensity=23000*pop
-  flash.scale.setScalar(.01+pop*215);flash.visible=pop>0
+  burst.position.set(94,81,163);burst.intensity=8200*pop
+  flash.scale.setScalar(.01+pop*186);flash.material.opacity=.68;flash.visible=pop>0
   const sparks=sparkle.geometry.attributes
-  const q=v()
-  trail.forEach(([angle,speed,delay,offset],i)=>{
+  sparkle.visible=(a>0&&a<4)||(b>0&&b<3.1)
+  if(sparkle.visible)trail.forEach(([angle,speed,delay,offset],i)=>{
    let power
    if(b>0){
     const u=Math.max(0,b-.11-delay*.86)
@@ -382,18 +419,21 @@ window.createWinter=function(surface){
    sparks.position.setXYZ(i,q.x,q.y,q.z)
    sparks.color.setXYZ(i,power,power*.71,power*.22)
   })
-  sparks.position.needsUpdate=sparks.color.needsUpdate=true
-  sparkle.visible=(a>0&&a<4)||(b>0&&b<3.1)
+  if(sparkle.visible)sparks.position.needsUpdate=sparks.color.needsUpdate=true
   flakes.position.x=sin(t*.38)*16
   const snow=flakes.geometry.attributes.position
   for(let i=0;i<snow.count;i++)snow.setY(i,((i*79.63-t*(13+i%15))%1100+1100)%1100-225)
   snow.needsUpdate=true
-  if(stage===0)place(document.getElementById('star'),v(-12,29,214),35,W,H)
-  if(stage===2)place(document.getElementById('gift'),v(89,39,196),45,W,H)
+  if(stage===0)place(document.getElementById('star'),starHit,35,W,H)
+  if(stage===2)place(document.getElementById('gift'),giftHit,45,W,H)
+  air.update(t,b,far,close,end,W*800/H,renderHeight/800,still,star.position.x,star.position.y)
   gpu.render(world,camera)
  }
- return {draw,resize(w,h,dpr){
-  gpu.setPixelRatio(Math.min(dpr,1.65,Math.sqrt(2450000/(w*h))))
+ return {draw,resize(w,h,dpr,layers){
+  air.resize(layers)
+  measured=late=0;cooldown=18
+  gpu.setPixelRatio(Math.min(dpr,tiers[tier],Math.sqrt(2150000/(w*h))))
   gpu.setSize(w,h,false)
+  renderHeight=surface.height
  }}
 }

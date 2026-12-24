@@ -2,7 +2,7 @@
 
 // Both fireworks and lettering follow time since the lid opened. Never queue
 // timeouts: a replay, a link change or reduced motion cancels the whole shot.
-window.createFinale=function(canvas,heading){
+window.createFinale=function(canvas,heading,requestPaint){
  const ctx=canvas.getContext('2d')
  const {sin,cos,PI,exp,min,max,sqrt,floor}=Math
  const tau=2*PI
@@ -97,6 +97,7 @@ window.createFinale=function(canvas,heading){
  const face=tile(1200,396),ink=tile(1200,396)
  const gold=tile(1200,396),illuminated=tile(1344,540)
  const dust=[]
+ let version=0
  let rect,w,h,ratio
  function glyphs(c){
   c.setTransform(1,0,-.118,1,22,0)
@@ -132,7 +133,7 @@ window.createFinale=function(canvas,heading){
   illuminated.shadowColor='#ffad448f';illuminated.shadowBlur=40
   illuminated.drawImage(face.canvas,72,72)
   const pixels=ink.getImageData(0,0,1200,396).data
-  dust.length=0
+  dust.length=0;version++
   for(let y=25;y<365;y+=8){
    for(let x=28;x<1172;x+=8){
     if(pixels[(y*1200+x)*4+3]<130)continue
@@ -140,14 +141,13 @@ window.createFinale=function(canvas,heading){
    }
   }
  }
- buildTitle()
- document.fonts.load('900 88px "Winter Title"','聖誕快樂').then(()=>{
+ document.fonts.load('900 88px "Winter Title"','聖誕快樂').catch(()=>{}).then(()=>{
   buildTitle()
-  if(frozen&&time>0)draw(time,true)
- }).catch(()=>{})
- function resize(W,H,d){
+  if(frozen&&time>0)requestPaint()
+ })
+ function resize(W,H,d,accelerated=false){
   w=W;h=H;ratio=d
-  canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)
+  if(!accelerated){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}
   canvas.style.height=h+'px'
   rect=null
  }
@@ -161,13 +161,20 @@ window.createFinale=function(canvas,heading){
   }
   ctx.restore()
  }
- function draw(b,still){
+ function draw(b,still,accelerated=false){
   if(!b&&!time)return
   frozen=still;time=still&&b?6:b
+  if(!time){
+   rect=null;ctx.resetTransform();ctx.clearRect(0,0,canvas.width,canvas.height);return
+  }
+  if(!version&&time>=1.25)buildTitle()
+  if(!rect||!rect.width){
+   const bounds=heading.getBoundingClientRect()
+   rect={left:bounds.left,top:bounds.top,width:bounds.width,height:bounds.height,viewportWidth:w}
+  }
+  if(accelerated)return
   ctx.setTransform(ratio,0,0,ratio,0,0)
   ctx.clearRect(0,0,w,h)
-  if(!time){rect=null;return}
-  if(!rect||!rect.width)rect=heading.getBoundingClientRect()
   if(time<1.28)return
   const {left,top,width:tw,height:th}=rect
   const u=min(w/375,h/800)
@@ -214,5 +221,5 @@ window.createFinale=function(canvas,heading){
   }
   ctx.restore()
  }
- return {draw,resize,fireworks}
+ return {draw,resize,fireworks,shows,seeds,palette,dust,art:illuminated.canvas,mask:ink.canvas,get version(){return version},get rect(){return rect}}
 }

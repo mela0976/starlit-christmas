@@ -9,7 +9,7 @@ function ease(v){v=clamp(v);return v*v*(3-2*v)}
 function layer(w,h,d){
  const a=document.createElement('canvas')
  a.width=w*d;a.height=h*d
- const c=a.getContext('2d')
+ const c=a.getContext('2d',{willReadFrequently:true})
  c.scale(d,d)
  return c
 }
@@ -35,11 +35,13 @@ function polygon(c,points,color){
  c.closePath();c.fill()
 }
 let W,H,scale,landscape,dpr
-const finale=createFinale(el('reveal'),el('greeting'))
+const finale=createFinale(el('reveal'),el('greeting'),requestPaint)
 // Cache the needles and reflective ornaments once. Only the camera and lights move.
-const pine=layer(400,640,3),lights=[]
+let pine
+const lights=[]
 function buildPine(){
- const c=pine
+ if(pine)return
+ const c=pine=layer(400,640,3)
  line(c,200,155,200,581,'#452422',12)
  for(let row=20;row>=0;row--){
   const t=row/20,y=150+t*350,r=14+145*t
@@ -89,12 +91,17 @@ function buildPine(){
 const surface=el('winter')
 let winter
 function fallback(){
- canvas.style.transform=""
  winter=null
+ canvas.hidden=el('reveal').hidden=false
+ if(W){
+  canvas.width=W*dpr;canvas.height=H*dpr
+  finale.resize(W,H,dpr)
+ }
  surface.hidden=true
  buildPine()
 }
-try{winter=window.createWinter(surface)}catch(error){console.warn(error);fallback()}
+try{winter=window.createWinter(surface,finale)}catch(error){console.warn(error);fallback()}
+if(winter)canvas.hidden=el('reveal').hidden=true
 surface.addEventListener('webglcontextlost',()=>{fallback();requestPaint()})
 const gold=['#ae590d','#ffdc68','#fff6b0','#ea901d','#ffd968']
 function star(c,x,y,r,spin){
@@ -153,6 +160,7 @@ el('sound').onclick=()=>{
  if(muted)music.pause()
  else play()
 }
+let keyboardFlow=false
 function setStage(next){
  stage=next;started=lastFrame=performance.now()
  if(stage===0)finale.draw(0,false)
@@ -165,16 +173,20 @@ function setStage(next){
  el('letter').classList.toggle('open',stage===4)
  el('again').hidden=stage!==4
  el('hint').textContent=['點一下星星，點亮聖誕樹','', '點一下禮物，拆開驚喜','',''][stage]
- if(stage===2)el('gift').focus({preventScroll:true})
- if(stage===4)el('again').focus({preventScroll:true})
+ if(stage===2&&keyboardFlow)el('gift').focus({preventScroll:true})
+ if(stage===4&&keyboardFlow)el('again').focus({preventScroll:true})
  requestPaint()
 }
 function resetScene(){setStage(0)}
-el('star').onclick=()=>{
+el('star').onclick=event=>{
+ keyboardFlow=event.detail===0
  if(!muted&&music.paused)play()
  setStage(still?2:1)
 }
-el('gift').onclick=()=>setStage(still?4:3)
+el('gift').onclick=event=>{
+ keyboardFlow=event.detail===0
+ setStage(still?4:3)
+}
 function motionUI(){
  el('motion').toggleAttribute('data-paused',still)
  el('motion').querySelector('path').setAttribute('d',still?'M6 3L20 12L6 21Z':'M6 4V20M18 4V20')
@@ -187,16 +199,19 @@ el('motion').onclick=()=>{
 }
 motionUI()
 function resize(){
- W=canvas.clientWidth;H=el('title').parentElement.clientHeight
+ const host=el('title').parentElement
+ const width=host.clientWidth,height=host.clientHeight
+ if(width===W&&height===H&&dpr===Math.min(devicePixelRatio,2))return
+ W=width;H=height
  dpr=Math.min(devicePixelRatio,2)
- canvas.width=W*dpr;canvas.height=H*dpr
+ if(!winter){canvas.width=W*dpr;canvas.height=H*dpr}
  canvas.style.height=H+'px'
  scale=Math.min(H/760,W/352)
  landscape=createLandscape(W,H,dpr)
- finale.resize(W,H,dpr)
+ finale.resize(W,H,dpr,!!winter)
  if(winter){
   surface.style.height=H+'px'
-  winter.resize(W,H,dpr)
+  winter.resize(W,H,dpr,landscape.layers)
 
  }
  requestPaint()
@@ -205,10 +220,7 @@ function requestPaint(){if(!frame)frame=requestAnimationFrame(paint)}
 function paint(now){
  frame=0
  // A throttled or hidden tab must not skip the star flight or the reveal.
- // Idle snow and aurora can update at half rate on 60 Hz displays.
  const delta=Math.max(0,now-lastFrame)
- const idle=stage===0||stage===2||(stage===4&&now-started>4000)
- if(!still&&idle&&delta<31){requestPaint();return}
  lastFrame=now
  const step=Math.min(100,delta)
  started+=delta-step
@@ -220,17 +232,19 @@ function paint(now){
  const a=stage===0?0:stage===1?elapsed:6.4
  const b=stage===3?elapsed:stage===4?4.22+elapsed:0
  const fly=ease(a/1.85),zoom=ease((a-3.35)/1.25),end=ease((b-.96)/1.7)
- const clear=stage>=3?el('greeting').getBoundingClientRect().bottom+12:H*.37
- finale.draw(b,still)
- const distant=ease((a-.18)/2.94),near=ease((a-4.45)/1.87),returning=ease((b-.62)/2.24)
- landscape(view,t,distant,near,returning,finale.fireworks)
+ finale.draw(b,still,!!winter)
+ const clear=finale.rect?finale.rect.top+finale.rect.height+12:H*.37
  if(winter){
   try{
-   winter.draw({a,b,t,W,H,stage,clear,scale})
+   winter.draw({a,b,t,W,H,stage,clear,scale,still,delta})
    if(!still)requestPaint()
    return
   }catch(error){console.warn(error);fallback()}
  }
+ const distant=ease((a-.18)/2.94),near=ease((a-4.45)/1.87),returning=ease((b-.62)/2.24)
+ view.resetTransform()
+ view.clearRect(0,0,canvas.width,canvas.height)
+ landscape(view,t,distant,near,returning,finale.fireworks)
  const target=clamp((H*.74-clear)/(scale*459))*.92
  const z=scale*(1.32-.32*fly+.64*zoom-(1.64-target)*end)
  const ox=W/2-z*(200+58*(zoom-end))

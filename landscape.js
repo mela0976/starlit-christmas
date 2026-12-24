@@ -12,7 +12,8 @@ window.createLandscape = function(width, height, density) {
  function plane(w=right-left,h=955,ratio=d) {
   const image=document.createElement('canvas')
   image.width=Math.ceil(w*ratio); image.height=Math.ceil(h*ratio)
-  const c=image.getContext('2d')
+  // Keep source bitmaps available if a GPU reset switches to Canvas 2D.
+  const c=image.getContext('2d',{willReadFrequently:true})
   c.scale(ratio,ratio)
   if(w===right-left)c.translate(-left,0)
   return c
@@ -376,5 +377,6 @@ window.createLandscape = function(width, height, density) {
   }
   c.restore()
  }
+ draw.layers={skyMap:sky.canvas,ridgeMap:ridge.canvas,landMap:land.canvas,cabin:[cabinX,cabinY,size]}
  return draw
 }
