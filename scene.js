@@ -133,7 +133,7 @@ function box(c,x,y,size,color,lift=0,label=false){
  c.restore()
 }
 const flakes=Array.from({length:160},()=>[random(),random(),random()])
-let stage,started=0,still=matchMedia('(prefers-reduced-motion: reduce)').matches,frame=0
+let stage,started=0,lastFrame=0,sceneTime=0,still=matchMedia('(prefers-reduced-motion: reduce)').matches,frame=0
 const music=el('music')
 let muted=false
 music.volume=.55
@@ -154,7 +154,7 @@ el('sound').onclick=()=>{
  else play()
 }
 function setStage(next){
- stage=next;started=performance.now()
+ stage=next;started=lastFrame=performance.now()
  if(stage===0)finale.draw(0,false)
  document.querySelector('main').dataset.stage=stage
  el('star').hidden=stage!==0
@@ -204,8 +204,17 @@ function resize(){
 function requestPaint(){if(!frame)frame=requestAnimationFrame(paint)}
 function paint(now){
  frame=0
- const t=still?0:now/1000
- const elapsed=(now-started)/1000
+ // A throttled or hidden tab must not skip the star flight or the reveal.
+ // Idle snow and aurora can update at half rate on 60 Hz displays.
+ const delta=Math.max(0,now-lastFrame)
+ const idle=stage===0||stage===2||(stage===4&&now-started>4000)
+ if(!still&&idle&&delta<31){requestPaint();return}
+ lastFrame=now
+ const step=Math.min(100,delta)
+ started+=delta-step
+ if(!still)sceneTime+=step/1000
+ const t=sceneTime
+ const elapsed=Math.max(0,now-started)/1000
  if(stage===1&&elapsed>=(winter?6.32:4.6))setStage(2)
  if(stage===3&&elapsed>=4.22)setStage(4)
  const a=stage===0?0:stage===1?elapsed:6.4
@@ -273,5 +282,11 @@ function paint(now){
  }
  if(!still)requestPaint()
 }
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){
+  cancelAnimationFrame(frame)
+  frame=0
+ }else requestPaint()
+})
 window.addEventListener('resize',resize)
 resize()
