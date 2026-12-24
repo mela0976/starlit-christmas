@@ -302,7 +302,6 @@ window.createWinter=function(surface){
   v(-70,338,-61),v(-65,369,54),v(33,399,71),v(42,437,-4),v(0,485,0),v(0,466,0)])
  const trail=Array.from({length:185},()=>[rand()*TAU,rand(),rand(),rand()])
  const pathTime=x=>x*x*(3-2*x)*.43+x*.57
- const background=document.getElementById('sky')
  const col=new T.Color()
  const projected=v()
  function place(button,pos,radius,w,h){
@@ -319,15 +318,13 @@ window.createWinter=function(surface){
   const yaw=.16-.25*far-.14*close+.33*end+drift
   const pitch=.15-.078*far+.142*close-.12*end
   const distance=750+287*far-402*close+465*end
-  const finalZoom=Math.min(.68,(.77*H-clear-10)/(505*scale))
+  const finalZoom=Math.min(.66,(.758*H-clear-10)/(505*scale))
   const zoom=scale*(1.15-.25*far+.45*close-(1.35-Math.max(.19,finalZoom))*end)
   const focus=v(-12+12*far+77*close-77*end,0,close*103-end*103)
-  const shift=10+14*far-79*close+74*end
-  background.style.transform='translate('+shift*scale+'px,'+(-38+7*far-103*close+99*end)*scale+'px) scale(1.42)'
   camera.position.set(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)).multiplyScalar(distance).add(focus)
   camera.lookAt(focus)
   camera.fov=2*Math.atan(H/(2*zoom*distance))*180/Math.PI
-  camera.setViewOffset(W,H,0,H*(.5-(.72+.075*far-.115*close+.09*end)),W,H)
+  camera.setViewOffset(W,H,0,H*(.5-(.72+.075*far-.115*close+.074*end)),W,H)
   camera.updateMatrixWorld()
   flight.getPoint(flightTime,star.position)
   star.position.y+=sin(t*2.3)*2.1

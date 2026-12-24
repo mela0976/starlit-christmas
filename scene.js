@@ -34,46 +34,8 @@ function polygon(c,points,color){
  for(const [x,y] of points)c.lineTo(x,y)
  c.closePath();c.fill()
 }
-let W,H,scale,back,dpr
-function backdrop(){
- back=layer(W,H,dpr)
- const c=back,h=H*.63
- c.fillStyle=ramp(c,0,0,0,H,'#050e29','#203969','#6c699e','#253560','#9086ae','#37436f')
- c.fillRect(0,0,W,H)
- for(let i=0;i<W;i+=3){
-  const y=H*(.475+.05*sin(i/104)+.012*sin(i/36))
-  const a=.10+.085*sin(i/38)+.028*cos(i/11)
-  c.fillStyle=ramp(c,0,y-H*.36,0,y+H*.05,'#48ffd600','rgba(61,255,208,'+a+')','#48ffd600')
-  c.fillRect(i,0,3,H)
- }
- for(let i=0;i<300;i++)circle(c,random()*W,random()*h,random()*1.1,'#ffffff88')
- const mx=W/2-Math.min(W*.225,H*.32),my=H*.285
- glow(c,mx,my,H*.19,'#adccffbb');glow(c,mx,my,H*.07,'#ffffffbb')
- circle(c,mx,my,H*.032,'#fffdf0')
- c.fillStyle=ramp(c,0,h,0,H,'#53629b','#a99cbd','#27355e','#111e40')
- c.fillRect(0,h,W,H-h)
- for(let k=0;k<3;k++){
-  for(let i=-30;i<W+65;i+=13+random()*35){
-   const y=h+k*H*.026,l=H*(.08+.18*random()+.22*Math.abs(i/W-.5))
-   const color=['#23335a','#122343','#091631'][k]
-   for(let j=1;j<10;j++){
-    const Y=y-l+l*j/10,r=l*j*.023
-    for(let m=-9;m<=9;m++){const u=m/9;line(c,i,Y-r*.64,i+r*u,Y-r*.08+random()*r*.41,color,1.2)}
-    polygon(c,[[i,Y-l*.22],[i-r,Y],[i,Y-r*.25],[i+r,Y]],color)
-   }
-  }
- }
- c.save();c.translate(W/2-Math.min(W*.318,H*.4),H*.65);c.scale(H/800,H/800)
- glow(c,0,8,90,'#ffad5f88')
- c.fillStyle='#382134';c.fillRect(-53,-58,106,62)
- polygon(c,[[-68,-54],[0,-109],[68,-54]],'#291f34')
- line(c,-68,-54,0,-109,'#d4d5ef',7);line(c,0,-109,68,-54,'#d4d5ef',7)
- for(const x of [-30,20]){
-  glow(c,x,-25,41,'#ffa238cc');c.fillStyle='#ffe69c';c.fillRect(x-11,-38,22,25)
-  line(c,x,-38,x,-13,'#935124',2)
- }
- c.restore()
-}
+let W,H,scale,landscape,dpr
+const finale=createFinale(el('reveal'),el('greeting'))
 // Cache the needles and reflective ornaments once. Only the camera and lights move.
 const pine=layer(400,640,3),lights=[]
 function buildPine(){
@@ -179,9 +141,12 @@ function musicUI(){
  const playing=!music.paused
  el('sound').setAttribute('aria-pressed',String(playing))
  el('sound').ariaLabel=el('sound').title=playing?'暫停音樂':'播放音樂'
- el('sound').textContent=playing?'♫':'♪'
+ el('sound').querySelector('path').setAttribute('d',playing?
+  'M2 9H6L11 5V19L6 15H2ZM15 8Q19 12 15 16M18 5Q25 12 18 19':
+  'M2 9H6L11 5V19L6 15H2ZM16 9L22 15M22 9L16 15')
 }
 music.onplay=music.onpause=musicUI
+musicUI()
 function play(){music.play().catch(()=>{musicUI();el('hint').textContent='音樂暫時無法播放，請再點音符'})}
 el('sound').onclick=()=>{
  muted=!music.paused
@@ -190,12 +155,14 @@ el('sound').onclick=()=>{
 }
 function setStage(next){
  stage=next;started=performance.now()
+ if(stage===0)finale.draw(0,false)
+ document.querySelector('main').dataset.stage=stage
  el('star').hidden=stage!==0
  el('gift').hidden=stage!==2
  el('title').style.opacity=stage===0?1:0
  el('letter').hidden=stage<3
- el('letter').style.visibility=stage===4?'visible':'hidden'
- el('letter').style.opacity=stage===4?1:0
+ el('letter').setAttribute('aria-hidden',String(stage!==4))
+ el('letter').classList.toggle('open',stage===4)
  el('again').hidden=stage!==4
  el('hint').textContent=['點一下星星，點亮聖誕樹','', '點一下禮物，拆開驚喜','',''][stage]
  if(stage===2)el('gift').focus({preventScroll:true})
@@ -210,7 +177,7 @@ el('star').onclick=()=>{
 el('gift').onclick=()=>setStage(still?4:3)
 function motionUI(){
  el('motion').toggleAttribute('data-paused',still)
- el('motion').textContent=still?'▷':'Ⅱ'
+ el('motion').querySelector('path').setAttribute('d',still?'M6 3L20 12L6 21Z':'M6 4V20M18 4V20')
  el('motion').ariaLabel=el('motion').title=still?'播放動畫':'暫停動畫'
 }
 el('motion').onclick=()=>{
@@ -225,12 +192,12 @@ function resize(){
  canvas.width=W*dpr;canvas.height=H*dpr
  canvas.style.height=H+'px'
  scale=Math.min(H/760,W/352)
- backdrop()
+ landscape=createLandscape(W,H,dpr)
+ finale.resize(W,H,dpr)
  if(winter){
   surface.style.height=H+'px'
   winter.resize(W,H,dpr)
-  view.setTransform(dpr,0,0,dpr,0,0)
-  view.drawImage(back.canvas,0,0,W,H)
+
  }
  requestPaint()
 }
@@ -240,11 +207,14 @@ function paint(now){
  const t=still?0:now/1000
  const elapsed=(now-started)/1000
  if(stage===1&&elapsed>=(winter?6.32:4.6))setStage(2)
- if(stage===3&&elapsed>=(winter?3.15:2.8))setStage(4)
+ if(stage===3&&elapsed>=4.22)setStage(4)
  const a=stage===0?0:stage===1?elapsed:6.4
- const b=stage===3?elapsed:stage===4?3.2:0
+ const b=stage===3?elapsed:stage===4?4.22+elapsed:0
  const fly=ease(a/1.85),zoom=ease((a-3.35)/1.25),end=ease((b-.96)/1.7)
- const clear=stage>=3?el('letter').getBoundingClientRect().bottom+36:H*.37
+ const clear=stage>=3?el('greeting').getBoundingClientRect().bottom+12:H*.37
+ finale.draw(b,still)
+ const distant=ease((a-.18)/2.94),near=ease((a-4.45)/1.87),returning=ease((b-.62)/2.24)
+ landscape(view,t,distant,near,returning,finale.fireworks)
  if(winter){
   try{
    winter.draw({a,b,t,W,H,stage,clear,scale})
@@ -252,13 +222,13 @@ function paint(now){
    return
   }catch(error){console.warn(error);fallback()}
  }
- const target=clamp((H*.77-clear)/(scale*459))*.94
+ const target=clamp((H*.74-clear)/(scale*459))*.92
  const z=scale*(1.32-.32*fly+.64*zoom-(1.64-target)*end)
  const ox=W/2-z*(200+58*(zoom-end))
  const oy=H*.767-z*594+scale*(-14*zoom+14*end)
  const c=view
  c.setTransform(dpr,0,0,dpr,0,0)
- c.drawImage(back.canvas,0,0,W,H)
+
  c.save();c.translate(ox,oy);c.scale(z,z)
  c.save();c.translate(200,588);c.scale(1,.22)
  glow(c,0,0,240,'#131133db');glow(c,14,10,185,'#ffc06488');c.restore()
