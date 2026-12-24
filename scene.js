@@ -41,13 +41,13 @@ function backdrop(){
  c.fillStyle=ramp(c,0,0,0,H,'#050e29','#203969','#6c699e','#253560','#9086ae','#37436f')
  c.fillRect(0,0,W,H)
  for(let i=0;i<W;i+=3){
-  const y=H*(.37+.05*sin(i/104)+.012*sin(i/36))
-  const a=.08+.065*sin(i/64)+.028*cos(i/11)
+  const y=H*(.475+.05*sin(i/104)+.012*sin(i/36))
+  const a=.10+.085*sin(i/38)+.028*cos(i/11)
   c.fillStyle=ramp(c,0,y-H*.36,0,y+H*.05,'#48ffd600','rgba(61,255,208,'+a+')','#48ffd600')
   c.fillRect(i,0,3,H)
  }
  for(let i=0;i<300;i++)circle(c,random()*W,random()*h,random()*1.1,'#ffffff88')
- const mx=W/2-Math.min(W*.34,H*.39),my=H*.24
+ const mx=W/2-Math.min(W*.225,H*.32),my=H*.285
  glow(c,mx,my,H*.19,'#adccffbb');glow(c,mx,my,H*.07,'#ffffffbb')
  circle(c,mx,my,H*.032,'#fffdf0')
  c.fillStyle=ramp(c,0,h,0,H,'#53629b','#a99cbd','#27355e','#111e40')
@@ -57,13 +57,13 @@ function backdrop(){
    const y=h+k*H*.026,l=H*(.08+.18*random()+.22*Math.abs(i/W-.5))
    const color=['#23335a','#122343','#091631'][k]
    for(let j=1;j<10;j++){
-    const Y=y-l+l*j/10,r=l*j*.019
-    for(let m=-9;m<=9;m++){const u=m/9;line(c,i,Y-r*.64,i+r*u,Y-r*.26+random()*r*.46,color,1.2)}
+    const Y=y-l+l*j/10,r=l*j*.023
+    for(let m=-9;m<=9;m++){const u=m/9;line(c,i,Y-r*.64,i+r*u,Y-r*.08+random()*r*.41,color,1.2)}
     polygon(c,[[i,Y-l*.22],[i-r,Y],[i,Y-r*.25],[i+r,Y]],color)
    }
   }
  }
- c.save();c.translate(W/2-Math.min(W*.39,H*.46),H*.65);c.scale(H/800,H/800)
+ c.save();c.translate(W/2-Math.min(W*.318,H*.4),H*.65);c.scale(H/800,H/800)
  glow(c,0,8,90,'#ffad5f88')
  c.fillStyle='#382134';c.fillRect(-53,-58,106,62)
  polygon(c,[[-68,-54],[0,-109],[68,-54]],'#291f34')
@@ -127,6 +127,7 @@ function buildPine(){
 const surface=el('winter')
 let winter
 function fallback(){
+ canvas.style.transform=""
  winter=null
  surface.hidden=true
  buildPine()
@@ -238,10 +239,10 @@ function paint(now){
  frame=0
  const t=still?0:now/1000
  const elapsed=(now-started)/1000
- if(stage===1&&elapsed>=4.6)setStage(2)
- if(stage===3&&elapsed>=2.8)setStage(4)
- const a=stage===0?0:stage===1?elapsed:5
- const b=stage===3?elapsed:stage===4?3:0
+ if(stage===1&&elapsed>=(winter?6.32:4.6))setStage(2)
+ if(stage===3&&elapsed>=(winter?3.15:2.8))setStage(4)
+ const a=stage===0?0:stage===1?elapsed:6.4
+ const b=stage===3?elapsed:stage===4?3.2:0
  const fly=ease(a/1.85),zoom=ease((a-3.35)/1.25),end=ease((b-.96)/1.7)
  const clear=stage>=3?el('letter').getBoundingClientRect().bottom+36:H*.37
  if(winter){
